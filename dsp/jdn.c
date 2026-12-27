@@ -18,6 +18,7 @@
 #define PI 3.14159265358979f
 #define TWO_PI 6.28318530717959f
 #define KS_MAX 4096                             /* a plucked string's delay line (the lowest note it can hold: vsr / 4096) */
+#define ENS_CR 32                               /* how often an ensemble's detune and vibrato are worked out (voice samples) */
 #define NENS 7                                  /* an ensemble's voices, at most */
 #define NMP 8                                   /* a modal wave's partials, at most */
 #define HB_TAPS 63                              /* the half-band filter */
@@ -111,6 +112,7 @@ typedef struct {
     float br1, br2, br_g;                        /* the breath under the tone */
     float ana_drift, ana_to, ana_t, ana_lp;      /* the analogue oscillators' wander */
     float ens_ph[NENS], ens_lfo[NENS], ens_rate[NENS], ens_det[NENS];
+    const jn_wave_t *ens_w; int ens_n; float ens_g, ens_r[NENS];   /* (the ensemble's speeds, worked out now and then) */
     float mp[NMP], me[NMP], md[NMP], mr[NMP], ma[NMP];   /* MODAL: the partials' phases, levels, decays, ratios, levels */
     int nmp;
     float ks_lp, ks_hp, ks_gl, ks_damp;          /* the plucked string: its loss filter */
@@ -145,6 +147,7 @@ struct jn {
     jn_user_t *user[JN_NTONE];                   /* USER WAVE: each tone's own wave (0: none) */
     float p[JN_NPARAM];
     voice_t v[JN_NVOICE];
+    int vlimit;                                  /* VOICE LIMIT: never more voices than this at once (JN_NVOICE: no limit) */
     unsigned age;
     float bend, mod, after, expr, breath, foot, bright;
     int mpe, note_ch;                    /* MPE on; the channel of the note being started */
@@ -219,6 +222,7 @@ jn_t *jn_new(float sr)
     u->last_note = -1;
     for (int i = 0; i < JN_NVOICE; i++) { u->v[i].rng = 0x9E3779B9u * (unsigned)(i + 1); u->v[i].note = -1; }
     u->vk_env = 1.0f;
+    u->vlimit = JN_NVOICE;
     swtd_vcm_make(u->vcm, JN_NVOICE, JN_NTONE, swtd_vcm_seed("jein"), 0.0f);
     return u;
 }
@@ -481,6 +485,7 @@ static void tone_start(jn_t *u, voice_t *v, int t, int retrigger)
             s->ens_lfo[k] = 0.5f + 0.5f * rnd_bi(&s->rng);
             s->ens_rate[k] = 3.8f + 2.4f * (0.5f + 0.5f * rnd_bi(&s->rng));
             s->ens_det[k] = rnd_bi(&s->rng);
+            s->ens_n = 0;
         }
         s->ana_drift = rnd_bi(&s->rng); s->ana_to = rnd_bi(&s->rng); s->ana_t = 0; s->ana_lp = 0;
     }
@@ -517,11 +522,11 @@ static float voice_loudness(const voice_t *v)
 }
 static voice_t *find_voice(jn_t *u)
 {
-    for (int i = 0; i < JN_NVOICE; i++) if (!u->v[i].active) return &u->v[i];
+    for (int i = 0; i < u->vlimit; i++) if (!u->v[i].active) return &u->v[i];
     voice_t *best = 0;
     /* first the voices whose keys are up: the quietest of them */
     float q = 1e9f;
-    for (int i = 0; i < JN_NVOICE; i++) {
+    for (int i = 0; i < u->vlimit; i++) {
         voice_t *v = &u->v[i];
         if (v->gate || v->held_by_pedal || v->fade_step > 0) continue;
         float lv = voice_loudness(v);
@@ -530,11 +535,11 @@ static voice_t *find_voice(jn_t *u)
     if (best) return best;
     /* then, as VOICE PRIORITY says: LAST (the oldest goes) or LOUDEST (the quietest goes) */
     if (Pi(u, P_PRIORITY) == VP_LOUDEST) {
-        for (int i = 0; i < JN_NVOICE; i++)
+        for (int i = 0; i < u->vlimit; i++)
             if (u->v[i].fade_step <= 0) { float lv = voice_loudness(&u->v[i]); if (lv < q) { q = lv; best = &u->v[i]; } }
     } else {
         unsigned oldest = 0xffffffffu;
-        for (int i = 0; i < JN_NVOICE; i++)
+        for (int i = 0; i < u->vlimit; i++)
             if (u->v[i].fade_step <= 0 && u->v[i].age < oldest) { oldest = u->v[i].age; best = &u->v[i]; }
     }
     return best ? best : &u->v[0];
@@ -697,6 +702,18 @@ void jn_expression(jn_t *u, float v) { u->expr = v; }
 void jn_breath(jn_t *u, float v) { u->breath = v; }
 void jn_foot(jn_t *u, float v) { u->foot = v; }
 void jn_brightness(jn_t *u, float v) { u->bright = v; }
+/* VOICE LIMIT, turned down while they sound: the voices above it are out in 20 ms */
+void jn_voice_limit(jn_t *u, int n)
+{
+    n = n < 1 ? 1 : n > JN_NVOICE ? JN_NVOICE : n;
+    if (n == u->vlimit) return;
+    u->vlimit = n;
+    for (int i = n; i < JN_NVOICE; i++) {
+        voice_t *v = &u->v[i];
+        v->steal_note = -1;
+        if (v->active && v->fade_step <= 0) v->fade_step = 1.0f / (0.02f * u->vsr);
+    }
+}
 void jn_all_off(jn_t *u)
 {
     memset(u->kcount, 0, sizeof u->kcount);
@@ -1008,15 +1025,33 @@ static float wave_sample(tone_t *s, const jn_wave_t *w, float inc, float lv, flo
             /* an ensemble: each voice its own detune and its own slow vibrato - the section, the choir */
             int nv = w->voices > NENS ? NENS : w->voices;
             float cents = w->spread, sum = 0;
-            for (int k = 0; k < nv; k++) {
-                s->ens_lfo[k] += s->ens_rate[k] / vsr; if (s->ens_lfo[k] >= 1) s->ens_lfo[k] -= 1;
-                float det = (k == 0 ? 0.0f : ((float)((k + 1) / 2) / (float)((nv - 1) / 2 + 1)) * ((k & 1) ? 1.0f : -1.0f)
-                             + 0.15f * s->ens_det[k]) * cents;
-                float vib = 0.0022f * sinf(TWO_PI * s->ens_lfo[k]);
-                s->ens_ph[k] += inc * (1.0f + det * 0.000578f + vib); s->ens_ph[k] -= floorf(s->ens_ph[k]);
-                sum += table2(w->spec, lv, wrap1(s->ens_ph[k] + pm));
+            if (s->ens_w != w || --s->ens_n <= 0) {
+                /* the detune and the vibrato move over seconds: worked out every ENS_CR samples (0.3 ms), not at each one */
+                s->ens_w = w; s->ens_n = ENS_CR;
+                s->ens_g = 0.85f / sqrtf((float)nv);
+                for (int k = 0; k < nv; k++) {
+                    s->ens_lfo[k] += s->ens_rate[k] * (float)ENS_CR / vsr; if (s->ens_lfo[k] >= 1) s->ens_lfo[k] -= 1;
+                    float det = (k == 0 ? 0.0f : ((float)((k + 1) / 2) / (float)((nv - 1) / 2 + 1)) * ((k & 1) ? 1.0f : -1.0f)
+                                 + 0.15f * s->ens_det[k]) * cents;
+                    s->ens_r[k] = 1.0f + det * 0.000578f + 0.0022f * sinf(TWO_PI * s->ens_lfo[k]);
+                }
             }
-            y = sum / sqrtf((float)nv) * 0.85f;
+            /* one pair of tables for all the voices (table2, unrolled) */
+            const int lk = (int)lv; const float lf = lv - (float)lk;
+            const float *t0 = jn_table(w->spec, lk), *t1 = lf > 0.001f && lk + 1 < WT_LEVELS ? jn_table(w->spec, lk + 1) : 0;
+            const int moved = pm != 0.0f;
+            for (int k = 0; k < nv; k++) {
+                float p = s->ens_ph[k] + inc * s->ens_r[k];
+                if (p >= 1.0f) p -= floorf(p);
+                s->ens_ph[k] = p;
+                const float x = (moved ? wrap1(p + pm) : p) * (float)WT_LEN;
+                const int i0 = (int)x; const float fr = x - (float)i0;
+                const int a = i0 & (WT_LEN - 1), b = (i0 + 1) & (WT_LEN - 1);
+                float q = t0[a] + (t0[b] - t0[a]) * fr;
+                if (t1) q += (t1[a] + (t1[b] - t1[a]) * fr - q) * lf;
+                sum += q;
+            }
+            y = sum * s->ens_g;
         }
         if (w->breath > 0) {
             float n = rnd_bi(&s->rng);

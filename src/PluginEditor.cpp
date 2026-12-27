@@ -76,6 +76,9 @@ juce::Font Fonts::heading(float h) const { return juce::Font(juce::FontOptions(s
 juce::Font Fonts::logo(float h) const { return juce::Font(juce::FontOptions(bold).withHeight(h)).withExtraKerningFactor(0.02f); }
 
 static juce::uint32 hashOf(const juce::String &s, int x, int y) { return (juce::uint32)(s.hashCode() ^ (x * 31 + y * 7919)) * 2654435761u; }
+/* a display row's name, kind and highest value: a patch's parameter, or the instrument's VOICE LIMIT */
+static const char *labelOf(int i) { return i == JnProcessor::P_VLIMIT ? "VOICE LIMIT" : jn_param_label(i); }
+static int kindOf(int i) { return i == JnProcessor::P_VLIMIT ? (int)PK_CHOICE : (int)jn_param_info(i)->kind; }
 static float norm(int i, float v) { float m = jn_param_max(i); return m > 0 ? v / m : 0.0f; }
 
 /* ---------------------------------------------------------------------------------- control --- */
@@ -336,16 +339,17 @@ void Lcd::compose()
     if (spy) {
         int i = panel.lastTouched;
         int t = jn_param_tone(i);
-        juce::String nm = (t >= 0 ? juce::String::charToString((juce::juce_wchar)('A' + t)) + " " : juce::String()) + jn_param_label(i);
+        juce::String nm = (t >= 0 ? juce::String::charToString((juce::juce_wchar)('A' + t)) + " " : juce::String()) + labelOf(i);
         fill(0, 0, DW, 9); text(2, 1, nm.toUpperCase(), true);
         juce::String val = jnValueText(i, P.value(i)).toUpperCase();
         text(2, 16, val.substring(0, 20), false, 2);
-        auto kind = jn_param_info(i)->kind;
+        auto kind = kindOf(i);
         if (kind == PK_SLIDER || kind == PK_BIPOLAR) {
             bar(2, 44, DW - 4, 9, norm(i, P.value(i)));
             if (kind == PK_BIPOLAR) fill(DW / 2, 42, 1, 13);
         } else if (kind == PK_CHOICE) {
-            int n = jn_param_info(i)->count, k = (int)std::lround(P.value(i));
+            const bool lim = i == JnProcessor::P_VLIMIT;
+            int n = lim ? JN_NVOICE : jn_param_info(i)->count, k = (int)std::lround(P.value(i)) - (lim ? 1 : 0);
             float w = (float)(DW - 4) / (float)n;
             for (int q = 0; q < n; q++) {
                 int x0 = 2 + (int)(w * (float)q), x1 = 2 + (int)(w * (float)(q + 1)) - 2;
@@ -411,10 +415,10 @@ void Lcd::compose()
         int y = 13 + r * 13;
         bool sel = r == cur;
         if (sel) fill(0, y - 2, DW, 12);
-        text(3, y, juce::String(jn_param_label(p)).substring(0, 21), sel);
+        text(3, y, juce::String(labelOf(p)).substring(0, 21), sel);
         juce::String v = jnValueText(p, P.value(p)).toUpperCase();
         text(DW - 3 - 6 * v.length(), y, v, sel);
-        auto kind = jn_param_info(p)->kind;
+        auto kind = kindOf(p);
         if ((kind == PK_SLIDER || kind == PK_BIPOLAR) && v.length() <= 8) {
             int bx = 132, bw = DW - 3 - 6 * 9 - bx - 2;
             float f = norm(p, P.value(p));
@@ -571,7 +575,7 @@ void Lcd::mouseDrag(const juce::MouseEvent &e)
 {
     if (dragParam < 0) return;
     float range = jn_param_max(dragParam);
-    bool stepped = jn_param_info(dragParam)->kind == PK_CHOICE || jn_param_info(dragParam)->kind == PK_SWITCH;
+    bool stepped = kindOf(dragParam) == PK_CHOICE || kindOf(dragParam) == PK_SWITCH;
     float dy = dragStart - e.position.y;
     float v = stepped ? dragV + std::round(dy / 10.0f) : dragV + dy / (e.mods.isShiftDown() ? 800.0f : 200.0f) * range;
     panel.proc.setValue(dragParam, v);
@@ -625,7 +629,7 @@ std::vector<Page> Panel::pages(Mode m) const
                  { "CONTROL 2 2", { T_(TP_C2_D3), T_(TP_C2_A3), T_(TP_C2_D4), T_(TP_C2_A4) } } };
     case COMMON:
         return { { "COMMON", { C_(P_LEVEL), C_(P_PAN), C_(P_OCTAVE), C_(P_ANALOG) } },
-                 { "STRUCTURE", { C_(P_STRUCT_AB), C_(P_STRUCT_CD), C_(P_PRIORITY) } },
+                 { "STRUCTURE", { C_(P_STRUCT_AB), C_(P_STRUCT_CD), C_(P_PRIORITY), C_(JnProcessor::P_VLIMIT) } },
                  { "SOLO", { C_(P_SOLO), C_(P_LEGATO), C_(P_SYNC_MASTER) } },
                  { "PORTAMENTO", { C_(P_PORTA), C_(P_PORTA_MODE), C_(P_PORTA_TYPE), C_(P_PORTA_TIME) } },
                  { "BENDER", { C_(P_BEND_DN), C_(P_BEND_UP) } },
@@ -682,7 +686,7 @@ void Panel::valueStep(int steps, float fine)
     int i = cursorParam();
     if (i < 0) return;
     auto *pr = proc.param(i);
-    auto kind = jn_param_info(i)->kind;
+    auto kind = kindOf(i);
     swtd::gestureBegin(pr);
     if (kind == PK_CHOICE || kind == PK_SWITCH) { if (steps) proc.setValue(i, proc.value(i) + (float)steps); }
     else proc.setValue(i, proc.value(i) + (fine != 0.0f ? fine : (float)steps * 0.01f));

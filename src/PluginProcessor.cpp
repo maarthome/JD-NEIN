@@ -11,6 +11,7 @@
 /* ------------------------------------------------------------------------------- parameters --- */
 juce::String jnValueText(int i, float v)
 {
+    if (i == JnProcessor::P_VLIMIT) return v > (float)JN_NVOICE - 0.5f ? juce::String("OFF") : juce::String((int)std::lround(v));
     char t[40];
     jn_value_text(i, v, t, (int)sizeof t);
     return juce::String(t);
@@ -39,6 +40,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout JnProcessor::createLayout()
     /* VCM (not part of a patch: the instrument's own voice cards, for every sound) */
     layout.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{ "vcm", 1 }, "VCM", juce::NormalisableRange<float>(0.0f, 100.0f, 1.0f), 0.0f,
                                                            juce::AudioParameterFloatAttributes().withLabel("%")));
+    /* VOICE LIMIT (not part of a sound: kept with the project; at the end of the list, so older projects and automation stay) */
+    layout.add(std::make_unique<juce::AudioParameterInt>(juce::ParameterID{ "voice_limit", 1 }, "Voice Limit", 1, JN_NVOICE, JN_NVOICE,
+                                                         juce::AudioParameterIntAttributes().withStringFromValueFunction(
+                                                             [](int v, int) { return v >= JN_NVOICE ? juce::String("Off") : juce::String(v); })));
     return layout;
 }
 
@@ -51,6 +56,7 @@ JnProcessor::JnProcessor()
         raw.push_back(apvts.getRawParameterValue(paramId(i)));
         sent[i] = -1.0f;
     }
+    params.push_back(apvts.getParameter("voice_limit"));   /* (P_VLIMIT) */
     for (int i = 0; i < TP(JN_NTONE, 0); i++) {
         linkListeners.push_back(std::make_unique<LinkListener>(*this, i));
         params[(size_t)i]->addListener(linkListeners.back().get());
@@ -173,6 +179,7 @@ void JnProcessor::sendParams(bool all)
 void JnProcessor::setValue(int i, float v)
 {
     auto *p = params[(size_t)i];
+    if (i == P_VLIMIT) { p->setValueNotifyingHost(p->convertTo0to1(juce::jlimit(1.0f, (float)JN_NVOICE, v))); return; }
     p->setValueNotifyingHost(p->convertTo0to1(juce::jlimit(0.0f, jn_param_max(i), v)));
 }
 
@@ -233,6 +240,7 @@ void JnProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
     sendParams(false);
     if (panicRequest.exchange(0)) jn_all_off(engine);
     if (auto *vp = apvts.getRawParameterValue("vcm")) jn_vcm(engine, vp->load() / 100.0f);
+    jn_voice_limit(engine, (int)std::lround(apvts.getRawParameterValue("voice_limit")->load()));
     for (int t = 0; t < JN_NTONE; t++)   /* USER WAVE: a new one (or none) for a tone */
         if (pendingUserSet[t].exchange(false))
             jn_user_free(jn_user_set(engine, t, pendingUser[t].exchange(nullptr)));

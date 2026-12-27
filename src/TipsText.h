@@ -67,4 +67,5 @@ static const swtd::TipText kTips[] = {
     { "PORTA", u8"Glide time. ON switches it." },
     { "COMMON ANALOG", u8"Analog feel: slow drift, like a warm old synth." },
     { "ANALOG", u8"Analog feel: slow drift, like a warm old synth." },
+    { "VOICE LIMIT", u8"Never more voices than this at once: less CPU. Kept with your project, not with the sound." },
 };
