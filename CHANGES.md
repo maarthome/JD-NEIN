@@ -7,6 +7,8 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+
+## 2.0
 - VOICE LIMIT, from 1 to all 24 voices, for a computer that is short of power: COMMON, page 2 (STRUCTURE). Off as it comes, kept with your project and not with the sound. <!-- no-announce -->
 - The waves with several voices in one (SuperSaw and its kin) need about a third of the CPU they did, and sound the same. <!-- no-announce -->
 
