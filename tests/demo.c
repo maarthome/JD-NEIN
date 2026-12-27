@@ -632,5 +632,42 @@ int main(int argc, char **argv)
         if (!(d_again < 1e-6)) { printf("FAIL: VCM: the same voice sounded different the second time\n"); fails++; }
         free(a); free(b); free(c); free(rr);
     }
+    /* VOICE LIMIT: turned down while they sound, the voices above it go; then never more than that, and never silence */
+    {
+        static float vl[512], vr[512];
+        jn_t *w = jn_new(48000);
+        for (int k = 0; k < JN_NVOICE; k++) jn_note_on(w, 36 + k * 2, 0.8f);
+        for (int i = 0; i < 30; i++) jn_render(w, vl, vr, 512);
+        const int all = jn_active(w);
+        jn_voice_limit(w, 3);
+        for (int i = 0; i < 1500; i++) jn_render(w, vl, vr, 512);
+        const int few = jn_active(w);
+        printf("  voice limit: %d voices, 3 with the limit at 3: %d\n", all, few);
+        check(all > 3 && few >= 1 && few <= 3, "voice limit 3 while more keys sound");
+        for (int k = 0; k < JN_NVOICE; k++) jn_note_off(w, 36 + k * 2);
+        int ok = 1, heard = 1;
+        for (int cap = 1; cap <= 5; cap++) {
+            jn_voice_limit(w, cap);
+            for (int k = 0; k < 9; k++) {
+                jn_note_on(w, 40 + k * 3, 0.8f);
+                for (int i = 0; i < 6; i++) jn_render(w, vl, vr, 512);
+                if (k & 1) jn_note_off(w, 40 + k * 3);
+            }
+            for (int i = 0; i < 400; i++) jn_render(w, vl, vr, 512);
+            if (jn_active(w) > cap) { ok = 0; printf("  limit %d: %d voices\n", cap, jn_active(w)); }
+            float pk = 0;
+            for (int i = 0; i < 20; i++) { jn_render(w, vl, vr, 512); for (int s = 0; s < 512; s++) if (!(fabsf(vl[s]) <= pk)) pk = fabsf(vl[s]); }
+            if (!(pk > 0.001f && pk < 2.0f)) { heard = 0; printf("  limit %d: peak %f\n", cap, pk); }
+            for (int k = 0; k < 9; k++) jn_note_off(w, 40 + k * 3);
+        }
+        for (int i = 0; i < 400; i++) jn_render(w, vl, vr, 512);
+        check(ok, "voice limit 1 .. 5: never more voices");
+        check(heard, "voice limit 1 .. 5: always a sound");
+        jn_voice_limit(w, JN_NVOICE);
+        for (int k = 0; k < JN_NVOICE; k++) jn_note_on(w, 36 + k * 2, 0.8f);
+        for (int i = 0; i < 30; i++) jn_render(w, vl, vr, 512);
+        check(jn_active(w) == all, "voice limit off again: all the voices are back");
+        jn_free(w);
+    }
     return fails ? 1 : 0;
 }
