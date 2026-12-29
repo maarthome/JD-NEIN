@@ -7,6 +7,7 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+- Fix: when a DAW resets all controllers (CC 121) the sustain pedal is up again, no note stays held. <!-- no-announce -->
 
 ## 2.0
 - VOICE LIMIT, from 1 to all 24 voices, for a computer that is short of power: COMMON, page 2 (STRUCTURE). Off as it comes, kept with your project and not with the sound. <!-- no-announce -->

@@ -215,7 +215,7 @@ void JnProcessor::handleMidi(const juce::MidiMessage &m)
         else if (cc == 2) jn_breath(engine, (float)v / 127.0f);
         else if (cc == 4) jn_foot(engine, (float)v / 127.0f);
         else if (cc == 11) jn_expression(engine, (float)v / 127.0f);
-        else if (cc == 64) jn_sustain(engine, v >= 64);
+        else if (cc == 64 || cc == 121) jn_sustain(engine, cc == 64 && v >= 64);   /* (121: all controllers back - the pedal is up) */
         else if (cc == 74 && mpeOn.load() && ch >= 2) jn_slide(engine, ch, mpeSlide.map((float)v / 127.0f));   /* (MPE slide: that note's) */
         else if (cc == 74) jn_brightness(engine, (float)v / 127.0f);   /* (around every tone's CUTOFF slider: never holds it) */
         else if (cc == 120 || cc == 123) jn_all_off(engine);
