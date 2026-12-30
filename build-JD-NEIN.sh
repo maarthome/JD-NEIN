@@ -8,7 +8,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TARGET=JdNein          # the CMake target
 PRODUCT=JEIN           # the product name, so the artefacts are JEIN.lv2, JEIN.vst3, ...
-JOBS=4
+JOBS="${JOBS:-4}"
 CONFIG=Release
 FORMATS=""             # empty: the CMakeLists default (VST3, Standalone, LV2 on Linux; CLAP always)
 JUCE_DIR="${JUCE_DIR:-}"
@@ -38,6 +38,7 @@ Options:
   --debug           Build the Debug configuration instead of Release.
   --clean           Delete the build directory first and configure from scratch.
   --jobs N          Parallel compile jobs (default 4; the Pi 5 here has 4GB RAM).
+                    Also honoured as an environment variable: JOBS=4 ./build-JD-NEIN.sh
   --juce DIR        Use an existing JUCE 8 checkout instead of fetching it from GitHub
                     (also: JUCE_DIR=/path/to/JUCE). Saves a long clone on every fresh tree.
   --deps            apt-install the build dependencies, then carry on.
