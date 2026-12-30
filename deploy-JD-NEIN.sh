@@ -74,9 +74,13 @@ note() { printf '    %s\n' "$*"; }
 SKIPPED=()
 DONE=()
 
-copy_dir() {
+# Copies either a bundle directory (LV2) or a single file (the CLAP is one plain
+# shared library on Linux, not a bundle - rsyncing it as a directory fails).
+copy_item() {
     local src=$1 host=$2 dest=$3 needs_sudo=$4
     local name; name="$(basename "${src%/}")"
+    local rp=()
+    [ "$needs_sudo" = 1 ] && rp=(--rsync-path="sudo rsync")
 
     if [ "$DRY" = 1 ]; then
         note "[dry-run] copy $name -> $host:$dest/$name"
@@ -85,10 +89,14 @@ copy_dir() {
 
     if [ "$needs_sudo" = 1 ]; then
         ssh -o BatchMode=yes -o ConnectTimeout=10 "$host" "sudo mkdir -p '$dest'"
-        rsync -a --delete --rsync-path="sudo rsync" "${src%/}/" "$host:$dest/$name/"
     else
         ssh -o BatchMode=yes -o ConnectTimeout=10 "$host" "mkdir -p '$dest'"
-        rsync -a --delete "${src%/}/" "$host:$dest/$name/"
+    fi
+
+    if [ -d "$src" ]; then
+        rsync -a --delete "${rp[@]}" "${src%/}/" "$host:$dest/$name/"
+    else
+        rsync -a "${rp[@]}" "$src" "$host:$dest/$name"
     fi
 }
 
@@ -165,11 +173,11 @@ for row in "${DEVICES[@]}"; do
     fi
 
     note "LV2  -> $host:$lv2dir/$PRODUCT.lv2"
-    copy_dir "$ART/LV2/$PRODUCT.lv2" "$host" "$lv2dir" "$needs_sudo"
+    copy_item "$ART/LV2/$PRODUCT.lv2" "$host" "$lv2dir" "$needs_sudo"
 
     if [ "$clapdir" != "-" ] && [ -e "$ART/CLAP/$PRODUCT.clap" ]; then
         note "CLAP -> $host:$clapdir/$PRODUCT.clap"
-        copy_dir "$ART/CLAP/$PRODUCT.clap" "$host" "$clapdir" "$needs_sudo"
+        copy_item "$ART/CLAP/$PRODUCT.clap" "$host" "$clapdir" "$needs_sudo"
     fi
 
     [ "$RESTART" = 1 ] && restart_service "$host" "$service" "$needs_sudo"
