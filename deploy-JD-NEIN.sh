@@ -14,7 +14,7 @@ RESTART=0
 #   name | ssh target | build tree | LV2 dir | CLAP dir (- for none) | needs sudo | service (- for none)
 DEVICES=(
   "pistomp|pistomp@pistomp.local|build-pi5|/home/pistomp/.lv2|-|0|mod-ui"
-  "zynthian|root@zynthian.local|build-pi5|/zynthian/zynthian-plugins/lv2|/usr/local/lib/clap|0|zynthian"
+  "zynthian|root@zynthian.local|build-pi5|/usr/local/lib/lv2|/usr/local/lib/clap|0|zynthian"
   "pipedal|pipedal@pipedal.local|build-pi4|/usr/lib/lv2|-|1|pipedald"
 )
 
@@ -38,7 +38,7 @@ Devices and the paths used on each:
              LV2   /home/pistomp/.lv2
              Neural models and IRs live in /home/pistomp/data/user-files
   zynthian   root@zynthian.local       (Pi 5, built from build-pi5)
-             LV2   /zynthian/zynthian-plugins/lv2
+             LV2   /usr/local/lib/lv2
              CLAP  /usr/local/lib/clap
   pipedal    pipedal@pipedal.local     (Pi 4, built from build-pi4, copied with sudo)
              LV2   /usr/lib/lv2
